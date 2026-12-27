@@ -33,25 +33,39 @@ body{background:#0e1525}
 #empty{position:absolute;top:40%;left:24px;right:24px;text-align:center;color:#9fb0cc;line-height:2;pointer-events:none}
 #remote{position:relative;z-index:1}
 #local,#status{z-index:2}
+.note{font-size:12px;color:#9fb0cc;margin-bottom:12px}
+#msg{margin-top:12px;color:#ffb4b4}
+small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertical-align:middle}
+#top{position:absolute;top:8px;right:8px;display:flex;gap:6px;z-index:3}
+#top button{padding:6px 10px;font-size:13px;background:#000a}
+#admin{display:none}
+#panel{display:none;position:fixed;inset:0;background:#0e1525;overflow-y:auto;padding:16px;z-index:10}
+.card{background:#1a2438;border-radius:14px;padding:12px;margin:10px 0;font-size:14px;word-break:break-word}
+.card button{padding:8px 10px;font-size:13px;margin:6px 6px 0 0}
+#panel input{width:100%;margin-bottom:6px}
 </style>
 </head>
 <body>
 <div id="gate">
   <div class="logo"><svg width="40" height="40" viewBox="0 0 24 24" fill="#fff"><path d="M3 6h12v12H3zM16 10l5-3v10l-5-3z"/></svg></div>
-  <h2>SuhbatGo</h2>
+  <h2>SuhbatGo <small>18+</small></h2>
   <p class="sub">Yangi do'stlar bir bosishda</p>
   <div class="rule">🛡️ Hurmat bilan gaplashing</div>
   <div class="rule">🔒 Shaxsiy ma'lumot bermang</div>
   <div class="rule">🚩 Buzuvchi ustidan shikoyat qiling</div>
   <div class="rule">⛔ Behayolik, tahdid va pul so'rash taqiqlanadi</div>
   <label class="agree"><input type="checkbox" id="age"> <span>Men 18 yoshdaman yoki kattaman va qoidalarga roziman</span></label>
-  <button id="enter" disabled>Kirish</button>
+  <p class="note">18 yoshga to'lmaganlarga mumkin emas. Ism va emailingiz saqlanadi. Shikoyat qilinsa, oxirgi 10 ta xabar adminlarga ko'rinadi.</p>
+  <button id="enter" disabled>Google bilan kirish</button>
+  <p id="msg"></p>
 </div>
+<div id="panel"></div>
 <div id="app">
   <div class="video">
     <video id="remote" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline></video>
     <video id="local" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted></video>
     <div id="empty">👥<br>Suhbatdosh topish uchun <b>Boshlash</b> ni bosing</div>
+    <div id="top"><button type="button" id="admin">Panel</button><button type="button" id="out">Chiqish</button></div>
     <div id="status">Tayyor</div>
   </div>
   <div id="log"></div>
@@ -67,7 +81,12 @@ body{background:#0e1525}
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws, pc, stream, pending = [], active = false;
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+  del: (k) => { try { localStorage.removeItem(k); } catch {} }
+};
+let ws, pc, stream, pending = [], active = false, retry = true, entering = false;
 let config = { iceServers: [] };
 let chain = Promise.resolve();
 
@@ -79,6 +98,56 @@ function addLog(who, text) {
   $('log').appendChild(d);
   $('log').scrollTop = $('log').scrollHeight;
 }
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function login() {
+  const verifier = hex(crypto.getRandomValues(new Uint8Array(32)));
+  store.set('verifier', verifier);
+  const c = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location.href = '/auth/google?c=' + c;
+}
+window.onLoginCode = async (code) => {
+  const r = await fetch('/api/exchange', {
+    method: 'POST',
+    body: JSON.stringify({ code, verifier: store.get('verifier') })
+  });
+  if (!r.ok) { $('msg').textContent = "Kirish amalga oshmadi, qayta urinib ko'ring"; return; }
+  store.set('token', (await r.json()).token);
+  store.del('verifier');
+  enter();
+};
+
+async function enter() {
+  if (entering || stream) return;
+  entering = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
+    config = await (await fetch('/config')).json();
+    $('gate').style.display = 'none';
+    $('app').style.display = 'flex';
+    $('local').srcObject = stream;
+    retry = true;
+    connect();
+  } catch (e) {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+    $('msg').textContent = 'Kamera va mikrofonga ruxsat bering, internetni tekshiring';
+  }
+  entering = false;
+}
+
+function showGate(message) {
+  retry = false;
+  active = false;
+  closePeer();
+  if (ws) ws.close();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $('app').style.display = 'none';
+  $('panel').style.display = 'none';
+  $('gate').style.display = 'block';
+  $('msg').textContent = message || '';
+}
 
 function closePeer() {
   if (pc) pc.close();
@@ -86,7 +155,6 @@ function closePeer() {
   pending = [];
   $('remote').srcObject = null;
 }
-
 function createPeer() {
   closePeer();
   pc = new RTCPeerConnection(config);
@@ -96,12 +164,23 @@ function createPeer() {
     if (e.candidate) send({ type: 'signal', data: { candidate: e.candidate } });
   };
   pc.onconnectionstatechange = () => {
-    if (pc && pc.connectionState === 'failed') status("Ulanmadi. Keyingisini bosing");
+    if (pc && pc.connectionState === 'failed') status('Ulanmadi. Keyingisini bosing');
   };
 }
 
 async function handle(m) {
-  if (m.type === 'waiting') { closePeer(); status('Suhbatdosh qidirilmoqda...'); }
+  if (m.type === 'ready') {
+    store.set('token', m.token);
+    $('admin').style.display = m.role === 'user' ? 'none' : 'block';
+    status('Salom, ' + m.name);
+  } else if (m.type === 'logout') {
+    store.del('token');
+    showGate('Qaytadan kiring');
+  } else if (m.type === 'banned') {
+    showGate(m.until === -1 ? 'Siz butunlay bloklangansiz' : 'Siz bloklangansiz: ' + new Date(m.until).toLocaleString() + ' gacha');
+  } else if (m.type === 'replaced') showGate('Hisobingiz boshqa qurilmada ochildi');
+  else if (!stream) return;
+  else if (m.type === 'waiting') { closePeer(); status('Suhbatdosh qidirilmoqda...'); }
   else if (m.type === 'matched') {
     createPeer();
     $('log').textContent = '';
@@ -126,44 +205,98 @@ async function handle(m) {
     }
   } else if (m.type === 'chat') addLog('Suhbatdosh', m.text);
   else if (m.type === 'left') { closePeer(); if (active) send({ type: 'find' }); }
-  else if (m.type === 'banned') {
-    active = false;
-    closePeer();
-    status('Siz 24 soatga bloklandingiz');
-    $('next').disabled = true;
-  }
 }
 
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
-  ws.onmessage = (e) => {
-    chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+  const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws = sock;
+  sock.onopen = () => send({ type: 'auth', token: store.get('token') });
+  sock.onmessage = (e) => {
+    if (sock === ws) chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
   };
-  ws.onclose = () => {
-    closePeer();
-    if ($('next').disabled) return;
-    active = false;
-    status('Aloqa uzildi, qayta ulanmoqda...');
-    setTimeout(connect, 3000);
+  sock.onclose = () => {
+    // oldingi xabarlar (masalan bloklash) ishlangandan keyin
+    chain = chain.then(() => {
+      if (sock !== ws || !retry) return;
+      closePeer();
+      active = false;
+      $('next').textContent = 'Boshlash';
+      status('Aloqa uzildi, qayta ulanmoqda...');
+      setTimeout(() => { if (retry && sock === ws) connect(); }, 3000);
+    });
   };
-  ws.onopen = () => status('Tayyor');
+}
+
+async function admin(body) {
+  const r = await fetch('/api/admin', {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + store.get('token') },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const d = await r.json();
+  if (!r.ok) return alert(d.error);
+  render(d);
+}
+function el(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  parent.appendChild(e);
+  return e;
+}
+function button(text, parent, fn) {
+  el('button', text, parent).onclick = fn;
+}
+function render(d) {
+  const p = $('panel');
+  p.textContent = '';
+  p.style.display = 'block';
+  button('Yopish', p, () => { p.style.display = 'none'; });
+  button('Yangilash', p, () => admin());
+  el('h3', 'Shikoyatlar (' + d.reports.length + ')', p);
+  d.reports.slice().reverse().forEach((r) => {
+    const c = el('div', '', p, 'card');
+    el('div', 'Kimdan shikoyat: ' + r.to.name + ' (' + r.to.email + ')', c);
+    el('div', 'Sabab: ' + r.reason, c);
+    el('div', 'Shikoyatchi: ' + r.from.email + ', ' + new Date(r.at).toLocaleString(), c);
+    (r.chat || []).forEach((line) => el('div', line, c));
+    [['1 soat', 1], ['1 kun', 24], ['7 kun', 168], ['30 kun', 720], ['Butunlay', -1]].forEach(([label, hours]) => {
+      button(label, c, () => {
+        if (confirm(r.to.email + ' bloklansinmi: ' + label + '?')) admin({ action: 'ban', userId: r.to.id, hours });
+      });
+    });
+    button('Rad etish', c, () => admin({ action: 'dismiss', reportId: r.id }));
+  });
+  el('h3', 'Bloklanganlar (' + d.bans.length + ')', p);
+  d.bans.forEach((b) => {
+    const c = el('div', '', p, 'card');
+    el('div', b.email + ' — ' + (b.until === -1 ? 'butunlay' : new Date(b.until).toLocaleString() + ' gacha'), c);
+    button('Blokdan chiqarish', c, () => admin({ action: 'unban', userId: b.id }));
+  });
+  if (d.owner) {
+    el('h3', 'Adminlar', p);
+    const input = el('input', '', p);
+    input.type = 'text';
+    input.placeholder = 'Admin emaili';
+    button("Admin qo'shish", p, () => admin({ action: 'addAdmin', email: input.value }));
+    d.admins.forEach((email) => {
+      const c = el('div', email, p, 'card');
+      button("O'chirish", c, () => admin({ action: 'delAdmin', email }));
+    });
+  }
 }
 
 $('age').onchange = () => { $('enter').disabled = !$('age').checked; };
-
-$('enter').onclick = async () => {
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
-    config = await (await fetch('/config')).json();
-  } catch (e) {
-    return alert("Kamera va mikrofonga ruxsat bering, internetni tekshiring.");
-  }
-  $('gate').style.display = 'none';
-  $('app').style.display = 'flex';
-  $('local').srcObject = stream;
-  connect();
+$('enter').onclick = () => {
+  store.set('agreed', '1');
+  if (store.get('token')) enter(); else login();
 };
-
+$('out').onclick = () => {
+  if (!confirm('Hisobdan chiqasizmi?')) return;
+  store.del('token');
+  showGate();
+};
+$('admin').onclick = () => admin();
 $('next').onclick = () => {
   active = true;
   closePeer();
@@ -178,10 +311,11 @@ $('stop').onclick = () => {
   status("To'xtatildi");
 };
 $('report').onclick = () => {
-  if (pc && confirm('Shu foydalanuvchi ustidan shikoyat qilasizmi?')) {
-    closePeer();
-    send({ type: 'report' });
-  }
+  if (!pc) return;
+  const reason = prompt('Shikoyat sababi (masalan: behayolik, haqorat, 18 yoshga to\'lmagan):');
+  if (!reason) return;
+  closePeer();
+  send({ type: 'report', reason });
 };
 $('form').onsubmit = (e) => {
   e.preventDefault();
@@ -191,6 +325,14 @@ $('form').onsubmit = (e) => {
   addLog('Siz', text);
   $('text').value = '';
 };
+
+// eslab qolish
+if (store.get('agreed')) { $('age').checked = true; $('enter').disabled = false; }
+const code = new URLSearchParams(location.search).get('code');
+if (code) {
+  history.replaceState(null, '', '/');
+  onLoginCode(code);
+} else if (store.get('agreed') && store.get('token')) enter();
 </script>
 </body>
 </html>

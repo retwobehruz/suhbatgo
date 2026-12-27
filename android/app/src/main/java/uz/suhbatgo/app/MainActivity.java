@@ -2,11 +2,13 @@ package uz.suhbatgo.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,7 +27,18 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
 
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                Uri server = Uri.parse(BuildConfig.SERVER_URL);
+                boolean own = server.getHost().equals(url.getHost());
+                if (own && !"/auth/google".equals(url.getPath())) return false;
+                // Google WebView ichida kirishga ruxsat bermaydi, brauzerda ochamiz
+                startActivity(new Intent(Intent.ACTION_VIEW, url));
+                return true;
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
@@ -42,7 +55,7 @@ public class MainActivity extends Activity {
 
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            web.loadUrl(BuildConfig.SERVER_URL);
+            web.loadUrl(startUrl());
         } else {
             requestPermissions(new String[]{
                     Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 1);
@@ -51,7 +64,27 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        web.loadUrl(BuildConfig.SERVER_URL);
+        web.loadUrl(startUrl());
+    }
+
+    private String loginCode(Intent intent) {
+        Uri data = intent.getData();
+        if (data == null || !"suhbatgo".equals(data.getScheme())) return null;
+        String code = data.getQueryParameter("code");
+        return code != null && code.matches("[A-Za-z0-9_-]+") ? code : null;
+    }
+
+    private String startUrl() {
+        String base = BuildConfig.SERVER_URL.replaceAll("/+$", "") + "/";
+        String code = loginCode(getIntent());
+        return code == null ? base : base + "?code=" + code;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String code = loginCode(intent);
+        if (code != null) web.evaluateJavascript("onLoginCode('" + code + "')", null);
     }
 
     @Override
