@@ -29,6 +29,10 @@ input[type=text]{flex:3;min-width:0}
 .agree input{width:20px;height:20px;flex:none}
 #enter{width:100%;padding:15px;border-radius:16px;font-weight:bold}
 body{background:#0e1525}
+.video{background:#0e1525}
+#empty{position:absolute;top:40%;left:24px;right:24px;text-align:center;color:#9fb0cc;line-height:2;pointer-events:none}
+#remote{position:relative;z-index:1}
+#local,#status{z-index:2}
 </style>
 </head>
 <body>
@@ -45,8 +49,9 @@ body{background:#0e1525}
 </div>
 <div id="app">
   <div class="video">
-    <video id="remote" autoplay playsinline></video>
-    <video id="local" autoplay playsinline muted></video>
+    <video id="remote" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline></video>
+    <video id="local" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted></video>
+    <div id="empty">👥<br>Suhbatdosh topish uchun <b>Boshlash</b> ni bosing</div>
     <div id="status">Tayyor</div>
   </div>
   <div id="log"></div>
