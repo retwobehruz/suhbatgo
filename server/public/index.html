@@ -62,6 +62,15 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
 .wide{display:block;width:100%;margin-top:12px}
 #panel input{width:100%}
 .blank{text-align:center;color:#9fb0cc;padding:40px 0}
+.video{background:#05080f}
+#local{width:26%;border:2px solid #fff;border-radius:14px;bottom:12px;right:12px}
+#chat{background:#1c2742;border-top:3px solid #2f81f7;border-radius:22px 22px 0 0;padding:6px 6px 8px}
+#log{height:130px;display:flex;flex-direction:column;gap:6px;padding:8px;font-size:15px}
+#log:empty::before{content:"Xabarlar shu yerda chiqadi";margin:auto;color:#8d9ab5;font-size:13px}
+.msg{flex:none;align-self:flex-start;max-width:80%;background:#2f3d61;padding:8px 12px;border-radius:14px 14px 14px 4px;word-break:break-word}
+.mine{align-self:flex-end;background:#2f81f7;border-radius:14px 14px 4px 14px}
+#text{border-radius:22px}
+#form button{border-radius:22px}
 </style>
 </head>
 <body>
@@ -88,6 +97,7 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
     <div id="top"><button type="button" id="admin">Panel</button><button type="button" id="out">Chiqish</button></div>
     <div id="status">Tayyor</div>
   </div>
+  <div id="chat">
   <div id="log"></div>
   <form class="row" id="form">
     <input type="text" id="text" placeholder="Xabar yozing" maxlength="500" autocomplete="off">
@@ -97,6 +107,7 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
     <button id="next">Boshlash</button>
     <button id="stop" class="gray">To'xtatish</button>
     <button id="report" class="red">Shikoyat</button>
+  </div>
   </div>
 </div>
 <script>
@@ -114,7 +125,8 @@ const status = (t) => { $('status').textContent = t; };
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 function addLog(who, text) {
   const d = document.createElement('div');
-  d.textContent = who + ': ' + text;
+  d.textContent = text;
+  d.className = who === 'Siz' ? 'msg mine' : 'msg';
   $('log').appendChild(d);
   $('log').scrollTop = $('log').scrollHeight;
 }
