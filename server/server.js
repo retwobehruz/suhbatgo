@@ -200,10 +200,20 @@ async function handle(req, res) {
     });
   }
 
-  fs.readFile(path.join(__dirname, 'public', 'index.html'), (err, data) => {
+  if (url.pathname === '/api/delete' && req.method === 'POST') {
+    const me = readToken((req.headers.authorization || '').replace('Bearer ', ''));
+    if (!me) return sendJson(res, 403, { error: "Ruxsat yo'q" });
+    kick(me, { type: 'logout' });
+    delete db.users[me];
+    save();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  const pages = { '/privacy': 'privacy.html', '/terms': 'terms.html' };
+  fs.readFile(path.join(__dirname, 'public', pages[url.pathname] || 'index.html'), 'utf8', (err, data) => {
     if (err) return sendText(res, 500, 'Xato');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(data);
+    res.end(data.replaceAll('{{EMAIL}}', OWNER));
   });
 }
 

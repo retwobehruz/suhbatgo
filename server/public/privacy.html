@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuhbatGo</title>
+<style>body{font-family:sans-serif;background:#0e1525;color:#fff;padding:20px;max-width:640px;margin:auto;line-height:1.6}a{color:#6cb0ff}h1{font-size:24px}h2{font-size:18px}button{padding:12px 16px;border:0;border-radius:10px;background:#d9363e;color:#fff;font-size:15px}</style>
+</head><body><p><a href="/">← Orqaga</a></p>
+<h1>SuhbatGo maxfiylik siyosati</h1>
+<h2>Nimani saqlaymiz</h2>
+<p>Google orqali kirganda ismingiz, email manzilingiz va Google hisob identifikatori. Shikoyat yuborilsa: sabab, vaqt, ikkala tomon va oxirgi 10 ta matnli xabar. Bloklanganlar ro'yxati.</p>
+<h2>Video va ovoz</h2>
+<p>Serverimiz video va ovozni yozib olmaydi. Ular odatda ikki qurilma o'rtasida to'g'ridan-to'g'ri uzatiladi, shu sababli suhbatdosh IP manzilingizni aniqlashi mumkin. Suhbatdosh ekranni yozib olishi ham mumkin.</p>
+<h2>Kim ko'radi</h2>
+<p>Shikoyat ma'lumotlarini faqat ilova egasi va adminlar ko'radi. Ma'lumotlar sotilmaydi va reklama uchun ishlatilmaydi. Server Render, ma'lumotlar bazasi Upstash xizmatida joylashgan, kirish Google orqali amalga oshadi.</p>
+<h2>Hisobni o'chirish</h2>
+<p>Quyidagi tugma ismingiz va emailingizni o'chiradi. Qoidabuzarlik bo'yicha blok va shikoyat yozuvlari identifikator bilan saqlanib qoladi. Email orqali ham so'rov yuborishingiz mumkin.</p>
+<button id="del">Hisobimni o'chirish</button> <p id="res"></p>
+<script>
+document.getElementById('del').onclick = async () => {
+  const out = document.getElementById('res');
+  let token = null;
+  try { token = localStorage.getItem('token'); } catch {}
+  if (!token) { out.textContent = 'Avval ilovada hisobingizga kiring'; return; }
+  if (!confirm("Hisobingiz o'chirilsinmi?")) return;
+  const r = await fetch('/api/delete', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) { out.textContent = "O'chirib bo'lmadi, email orqali yozing"; return; }
+  localStorage.removeItem('token');
+  out.textContent = "Hisobingiz o'chirildi";
+};
+</script>
+<p>Aloqa: <a href="mailto:{{EMAIL}}">{{EMAIL}}</a></p></body></html>
