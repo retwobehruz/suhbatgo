@@ -33,6 +33,29 @@ function save() {
   saving = saving.then(() => redis(['SET', 'suhbatgo', JSON.stringify(db)])).catch((e) => console.error(e.message));
 }
 
+// ---------- Dalillar (7 kundan keyin o'chadi) ----------
+const CLIP_TTL = 7 * 24 * 3600;
+const memClips = new Map();
+async function putClip(key, value) {
+  if (DB_URL) return redis(['SET', key, value, 'EX', CLIP_TTL]);
+  memClips.set(key, value);
+}
+const getClip = async (key) => (DB_URL ? redis(['GET', key]) : memClips.get(key));
+async function dropClips(id) {
+  for (const n of [0, 1]) {
+    if (DB_URL) await redis(['DEL', 'clip:' + id + ':' + n]);
+    else memClips.delete('clip:' + id + ':' + n);
+  }
+}
+// Behayolik va voyaga yetmaganlar holatida video hech qachon saqlanmaydi
+const REASONS = {
+  insult: { text: "Haqorat yoki so'kish", clip: true },
+  threat: { text: 'Tahdid', clip: true },
+  money: { text: "Pul so'rash yoki firibgarlik", clip: true },
+  nudity: { text: 'Behayolik', clip: false },
+  minor: { text: "18 yoshga to'lmagan", clip: false }
+};
+
 // ---------- Sessiya ----------
 const hmac = (s) => crypto.createHmac('sha256', SECRET).update(s).digest('base64url');
 function makeToken(id) {
@@ -77,11 +100,11 @@ const sendText = (res, code, text) => {
 };
 const redirect = (res, to) => { res.writeHead(302, { Location: to }); res.end(); };
 
-async function readBody(req) {
+async function readBody(req, max = 8192) {
   let s = '';
   for await (const chunk of req) {
     s += chunk;
-    if (s.length > 8192) throw new Error('Juda katta');
+    if (s.length > max) throw new Error('Juda katta');
   }
   return JSON.parse(s);
 }
@@ -164,6 +187,28 @@ async function handle(req, res) {
     return sendJson(res, 200, { token: makeToken(c.id) });
   }
 
+  if (url.pathname === '/api/clip') {
+    const me = readToken((req.headers.authorization || '').replace('Bearer ', ''));
+    const r = db.reports.find((x) => x.id === url.searchParams.get('id'));
+    const n = Number(url.searchParams.get('n'));
+    if (!me || !r || !(n === 0 || n === 1)) return sendJson(res, 403, { error: "Ruxsat yo'q" });
+    const key = 'clip:' + r.id + ':' + n;
+    if (req.method === 'POST') {
+      if (r.from !== me || !r.clip || r.parts.includes(n) || Date.now() - r.at > 120000) return sendJson(res, 403, { error: "Ruxsat yo'q" });
+      const { data } = await readBody(req, 1500000);
+      if (!/^[A-Za-z0-9+/=]+$/.test(data || '')) return sendJson(res, 400, { error: 'Xato' });
+      r.parts.push(n);
+      await putClip(key, data);
+      save();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (roleOf(me) === 'user' || banOf(me)) return sendJson(res, 403, { error: "Ruxsat yo'q" });
+    const data = await getClip(key);
+    if (!data) return sendJson(res, 404, { error: "Yozuv o'chgan" });
+    console.log('YOZUV KORILDI', db.users[me].email, r.id);
+    return sendJson(res, 200, { data });
+  }
+
   if (url.pathname === '/api/admin') {
     const me = readToken((req.headers.authorization || '').replace('Bearer ', ''));
     if (!me || roleOf(me) === 'user' || banOf(me)) return sendJson(res, 403, { error: "Ruxsat yo'q" });
@@ -176,12 +221,14 @@ async function handle(req, res) {
         if (!db.users[b.userId] || !(hours === -1 || hours > 0)) return sendJson(res, 400, { error: 'Xato' });
         if (target === 'owner' || (target === 'admin' && !owner)) return sendJson(res, 403, { error: "Bu odamni bloklab bo'lmaydi" });
         db.bans[b.userId] = hours === -1 ? -1 : Date.now() + hours * 3600000;
-        db.reports = db.reports.filter((r) => r.to !== b.userId);
+        // dalil shikoyat (apellyatsiya) uchun muddati tugaguncha saqlanadi
+        db.reports.forEach((r) => { if (r.to === b.userId) r.done = true; });
         kick(b.userId, { type: 'banned', until: db.bans[b.userId] });
         console.log('BLOK', db.users[me].email, '->', db.users[b.userId].email, hours);
       } else if (b.action === 'unban') {
         delete db.bans[b.userId];
       } else if (b.action === 'dismiss') {
+        await dropClips(String(b.reportId));
         db.reports = db.reports.filter((r) => r.id !== b.reportId);
       } else if (b.action === 'addAdmin' && owner) {
         const email = String(b.email || '').trim().toLowerCase();
@@ -195,7 +242,7 @@ async function handle(req, res) {
     return sendJson(res, 200, {
       owner,
       admins: db.admins,
-      reports: db.reports.map((r) => ({ id: r.id, at: r.at, reason: r.reason, chat: r.chat, from: who(r.from), to: who(r.to) })),
+      reports: db.reports.map((r) => ({ id: r.id, at: r.at, reason: r.reason, chat: r.chat, done: !!r.done, parts: Date.now() - r.at < CLIP_TTL * 1000 ? r.parts || [] : [], from: who(r.from), to: who(r.to) })),
       bans: Object.keys(db.bans).filter(banOf).map((id) => ({ ...who(id), until: db.bans[id] }))
     });
   }
@@ -264,23 +311,31 @@ function find(ws) {
   p.partner = ws;
   ws.chat = [];
   p.chat = ws.chat;
-  send(ws, { type: 'matched', initiator: true });
-  send(p, { type: 'matched', initiator: false });
+  const matchId = crypto.randomUUID();
+  for (const [a, b] of [[ws, p], [p, ws]]) a.matches = [...(a.matches || []), { matchId, to: b.userId, chat: ws.chat }].slice(-3);
+  send(ws, { type: 'matched', initiator: true, matchId });
+  send(p, { type: 'matched', initiator: false, matchId });
 }
 
-function report(ws, reason) {
-  const p = ws.partner;
-  if (!p) return;
+function report(ws, matchId, code) {
+  const match = (ws.matches || []).find((x) => x.matchId === matchId);
+  const reason = Object.hasOwn(REASONS, code) && REASONS[code];
+  if (!match || !reason) return;
+  ws.matches = ws.matches.filter((x) => x !== match);
   if (!blocked.has(ws.userId)) blocked.set(ws.userId, new Set());
-  blocked.get(ws.userId).add(p.userId);
-  db.reports.push({
-    id: crypto.randomUUID(), at: Date.now(), from: ws.userId, to: p.userId,
-    reason: String(reason || '').slice(0, 100),
-    chat: (ws.chat || []).slice(-10).map((m) => (m.by === p.userId ? 'U: ' : 'Shikoyatchi: ') + m.text)
-  });
-  db.reports = db.reports.slice(-200);
-  save();
-  find(ws);
+  blocked.get(ws.userId).add(match.to);
+  const recent = db.reports.filter((r) => r.from === ws.userId && Date.now() - r.at < 3600000).length;
+  if (recent < 10) {
+    const id = crypto.randomUUID();
+    db.reports.push({
+      id, at: Date.now(), from: ws.userId, to: match.to, reason: reason.text, clip: reason.clip, parts: [],
+      chat: match.chat.slice(-10).map((m) => (m.by === match.to ? 'U: ' : 'Shikoyatchi: ') + m.text)
+    });
+    db.reports = db.reports.slice(-200);
+    save();
+    send(ws, { type: 'reported', matchId, id, clip: reason.clip });
+  }
+  if (ws.partner && ws.partner.userId === match.to) find(ws);
 }
 
 wss.on('connection', (ws) => {
@@ -304,7 +359,7 @@ wss.on('connection', (ws) => {
     if (!ws.userId) return;
     if (m.type === 'find') find(ws);
     else if (m.type === 'stop') leave(ws);
-    else if (m.type === 'report') report(ws, m.reason);
+    else if (m.type === 'report') report(ws, m.matchId, m.reason);
     else if (m.type === 'signal') send(ws.partner, { type: 'signal', data: m.data });
     else if (m.type === 'chat' && ws.partner) {
       const text = String(m.text).slice(0, 500);

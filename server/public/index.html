@@ -71,6 +71,10 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
 .mine{align-self:flex-end;background:#2f81f7;border-radius:14px 14px 4px 14px}
 #text{border-radius:22px}
 #form button{border-radius:22px}
+#sheet{display:none;position:fixed;left:0;right:0;bottom:0;background:#1c2742;border-top:3px solid #d9363e;border-radius:22px 22px 0 0;padding:16px;z-index:9}
+#sheet h3{margin-bottom:10px}
+#sheet button{display:block;width:100%;margin-top:8px}
+.card video{width:100%;border-radius:12px;margin-top:10px;background:#000}
 </style>
 </head>
 <body>
@@ -83,12 +87,21 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
   <div class="rule">🚩 Buzuvchi ustidan shikoyat qiling</div>
   <div class="rule">⛔ Behayolik, tahdid va pul so'rash taqiqlanadi</div>
   <label class="agree"><input type="checkbox" id="age"> <span>Men 18 yoshdaman yoki kattaman va qoidalarga roziman</span></label>
-  <p class="note">18 yoshga to'lmaganlarga mumkin emas. Ism va emailingiz saqlanadi. Shikoyat qilinsa, oxirgi 10 ta xabar adminlarga ko'rinadi.</p>
+  <p class="note">18 yoshga to'lmaganlarga mumkin emas. Ism va emailingiz saqlanadi. Shikoyat qilinsa, oxirgi 10 ta xabar adminlarga ko'rinadi. <b>Suhbatdoshingiz haqorat, tahdid yoki firibgarlik uchun shikoyat qilsa, suhbatning oxirgi 40 soniyagacha bo'lgan video va ovozi adminlarga yuboriladi va 7 kun saqlanadi.</b></p>
   <button id="enter" disabled>Google bilan kirish</button>
   <p id="msg"></p>
   <p class="note"><a href="/privacy">Maxfiylik siyosati</a> · <a href="/terms">Foydalanish shartlari</a></p>
 </div>
 <div id="panel"></div>
+<div id="sheet">
+  <h3>Shikoyat sababi</h3>
+  <button data-r="insult">Haqorat yoki so'kish</button>
+  <button data-r="threat">Tahdid</button>
+  <button data-r="money">Pul so'rash yoki firibgarlik</button>
+  <button data-r="nudity">Behayolik</button>
+  <button data-r="minor">18 yoshga to'lmagan</button>
+  <button data-r="" class="gray">Bekor qilish</button>
+</div>
 <div id="app">
   <div class="video">
     <video id="remote" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline></video>
@@ -120,6 +133,71 @@ const store = {
 let ws, pc, stream, pending = [], active = false, retry = true, entering = false;
 let config = { iceServers: [] };
 let chain = Promise.resolve();
+let matchId = null, rec = null, recTimer = null, segments = [], evidence = null;
+
+// Suhbatdoshning oxirgi 20-40 soniyasi faqat telefon xotirasida turadi
+function startRec(remote) {
+  stopRec();
+  segments = [];
+  if (!window.MediaRecorder) return;
+  const begin = () => {
+    try {
+      const chunks = [];
+      const r = new MediaRecorder(remote, { mimeType: 'video/webm', videoBitsPerSecond: 150000, audioBitsPerSecond: 24000 });
+      r.ondataavailable = (e) => chunks.push(e.data);
+      r.done = new Promise((resolve) => { r.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' })); });
+      r.start(1000);
+      rec = r;
+    } catch (e) { rec = null; }
+  };
+  begin();
+  recTimer = setInterval(() => {
+    if (!rec) return;
+    const old = rec;
+    old.stop();
+    old.done.then((blob) => { segments = [blob]; });
+    begin();
+  }, 20000);
+}
+function stopRec() {
+  clearInterval(recTimer);
+  if (rec && rec.state !== 'inactive') rec.stop();
+  rec = null;
+}
+function snapshot() {
+  const before = segments.slice();
+  if (!rec) return Promise.resolve(before);
+  const r = rec;
+  stopRec();
+  return r.done.then((blob) => before.concat(blob));
+}
+const toBase64 = (blob) => new Promise((resolve) => {
+  const f = new FileReader();
+  f.onload = () => resolve(f.result.split(',')[1]);
+  f.readAsDataURL(blob);
+});
+async function upload(id, blobs) {
+  for (let n = 0; n < blobs.length && n < 2; n++) {
+    if (!blobs[n].size) continue;
+    await fetch('/api/clip?id=' + id + '&n=' + n, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + store.get('token') },
+      body: JSON.stringify({ data: await toBase64(blobs[n]) })
+    });
+  }
+}
+async function watch(card, id, parts) {
+  for (const n of [...parts].sort()) {
+    const r = await fetch('/api/clip?id=' + id + '&n=' + n, { headers: { Authorization: 'Bearer ' + store.get('token') } });
+    const d = await r.json();
+    if (!r.ok) return alert(d.error);
+    const bytes = Uint8Array.from(atob(d.data), (c) => c.charCodeAt(0));
+    const video = el('video', '', card);
+    video.controls = true;
+    video.playsInline = true;
+    video.src = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+  }
+}
 
 const status = (t) => { $('status').textContent = t; };
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -195,6 +273,7 @@ function showGate(message) {
 }
 
 function closePeer() {
+  stopRec();
   if (pc) pc.close();
   pc = null;
   pending = [];
@@ -204,7 +283,11 @@ function createPeer() {
   closePeer();
   pc = new RTCPeerConnection(config);
   stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-  pc.ontrack = (e) => { $('remote').srcObject = e.streams[0]; };
+  let started = false;
+  pc.ontrack = (e) => {
+    $('remote').srcObject = e.streams[0];
+    if (!started) { started = true; setTimeout(() => { if (pc && $('remote').srcObject) startRec(e.streams[0]); }, 500); }
+  };
   pc.onicecandidate = (e) => {
     if (e.candidate) send({ type: 'signal', data: { candidate: e.candidate } });
   };
@@ -228,6 +311,7 @@ async function handle(m) {
   else if (m.type === 'waiting') { closePeer(); status('Suhbatdosh qidirilmoqda...'); }
   else if (m.type === 'matched') {
     createPeer();
+    matchId = m.matchId;
     $('log').textContent = '';
     status('Ulandi');
     if (m.initiator) {
@@ -247,6 +331,12 @@ async function handle(m) {
     } else if (d.candidate) {
       if (pc.remoteDescription) await pc.addIceCandidate(d.candidate);
       else pending.push(d.candidate);
+    }
+  } else if (m.type === 'reported') {
+    if (evidence && evidence.matchId === m.matchId) {
+      if (m.clip) evidence.blobs.then((b) => upload(m.id, b)).catch(console.error);
+      evidence = null;
+      alert('Shikoyat yuborildi');
     }
   } else if (m.type === 'chat') addLog('Suhbatdosh', m.text);
   else if (m.type === 'left') { closePeer(); if (active) send({ type: 'find' }); }
@@ -326,6 +416,10 @@ function render(d) {
       el('div', '🚩 ' + r.reason, c, 'reason');
       el('div', 'Shikoyatchi: ' + r.from.email + ' · ' + new Date(r.at).toLocaleString(), c, 'muted');
       (r.chat || []).forEach((line) => el('div', line, c, 'line'));
+      if (r.parts && r.parts.length) {
+        const show = button('▶ Yozuvni ko\'rish', c, () => { show.remove(); watch(c, r.id, r.parts); }, 'wide');
+      }
+      if (r.done) el('div', "Ko'rib chiqilgan: bloklangan", c, 'muted');
       const grid = el('div', '', c, 'grid');
       [['1 soat', 1], ['1 kun', 24], ['7 kun', 168], ['30 kun', 720], ['Butunlay', -1]].forEach(([label, hours]) => {
         button(label, grid, () => {
@@ -365,7 +459,7 @@ function render(d) {
 
 $('age').onchange = () => { $('enter').disabled = !$('age').checked; };
 $('enter').onclick = () => {
-  store.set('agreed', '1');
+  store.set('agreed2', '1');
   if (store.get('token')) enter(); else login();
 };
 $('out').onclick = () => {
@@ -389,10 +483,20 @@ $('stop').onclick = () => {
 };
 $('report').onclick = () => {
   if (!pc) return;
-  const reason = prompt('Shikoyat sababi (masalan: behayolik, haqorat, 18 yoshga to\'lmagan):');
-  if (!reason) return;
-  closePeer();
-  send({ type: 'report', reason });
+  evidence = { matchId, blobs: snapshot() };
+  $('sheet').style.display = 'block';
+};
+$('sheet').onclick = (e) => {
+  const reason = e.target.dataset.r;
+  if (reason === undefined) return;
+  $('sheet').style.display = 'none';
+  if (!reason) {
+    evidence = null;
+    if (pc && $('remote').srcObject) startRec($('remote').srcObject);
+    return;
+  }
+  if (evidence.matchId === matchId) closePeer();
+  send({ type: 'report', matchId: evidence.matchId, reason });
 };
 $('form').onsubmit = (e) => {
   e.preventDefault();
@@ -404,12 +508,12 @@ $('form').onsubmit = (e) => {
 };
 
 // eslab qolish
-if (store.get('agreed')) { $('age').checked = true; $('enter').disabled = false; }
+if (store.get('agreed2')) { $('age').checked = true; $('enter').disabled = false; }
 const code = new URLSearchParams(location.search).get('code');
 if (code) {
   history.replaceState(null, '', '/');
   onLoginCode(code);
-} else if (store.get('agreed') && store.get('token')) enter();
+} else if (store.get('agreed2') && store.get('token')) enter();
 </script>
 </body>
 </html>
