@@ -1,5 +1,8 @@
 name: SuhbatGo
 on:
+  push:
+    paths:
+      - SuhbatGo.zip
   workflow_dispatch:
     inputs:
       server_url:
