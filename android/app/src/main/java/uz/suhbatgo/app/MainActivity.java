@@ -2,6 +2,30 @@ package uz.suhbatgo.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Color;
+import android.os.CancellationSignal;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialException;
+
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+
+import org.json.JSONObject;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -15,12 +39,24 @@ import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private TextView splash;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        setContentView(web);
+        splash = new TextView(this);
+        splash.setText("SuhbatGo\n\nYuklanmoqda...");
+        splash.setTextSize(24);
+        splash.setTextColor(Color.WHITE);
+        splash.setGravity(Gravity.CENTER);
+        splash.setBackgroundColor(Color.parseColor("#0E1525"));
+        splash.setClickable(true);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(web);
+        root.addView(splash);
+        setContentView(root);
+        web.addJavascriptInterface(new Bridge(), "Native");
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -28,6 +64,17 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // Server uyg'onayotganda chiqadigan begona sahifani ko'rsatmaymiz
+                if ("SuhbatGo".equals(view.getTitle())) {
+                    splash.setVisibility(View.GONE);
+                } else {
+                    splash.setVisibility(View.VISIBLE);
+                    view.postDelayed(() -> view.loadUrl(startUrl()), 5000);
+                }
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -40,6 +87,31 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView v, String url, String message, JsResult result) {
+                dialog(message).setPositiveButton("OK", (d, w) -> result.confirm())
+                        .setOnCancelListener(d -> result.cancel()).show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView v, String url, String message, JsResult result) {
+                dialog(message).setPositiveButton("Ha", (d, w) -> result.confirm())
+                        .setNegativeButton("Yo'q", (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel()).show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView v, String url, String message, String value, JsPromptResult result) {
+                EditText input = new EditText(MainActivity.this);
+                dialog(message).setView(input)
+                        .setPositiveButton("Yuborish", (d, w) -> result.confirm(input.getText().toString()))
+                        .setNegativeButton("Bekor qilish", (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel()).show();
+                return true;
+            }
+
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -65,6 +137,45 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         web.loadUrl(startUrl());
+    }
+
+    private AlertDialog.Builder dialog(String message) {
+        return new AlertDialog.Builder(this).setTitle("SuhbatGo").setMessage(message);
+    }
+
+    private void js(String function, String value) {
+        web.evaluateJavascript(function + "(" + JSONObject.quote(value) + ")", null);
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public void signIn(String clientId, String nonce) {
+            runOnUiThread(() -> googleSignIn(clientId, nonce));
+        }
+    }
+
+    private void googleSignIn(String clientId, String nonce) {
+        GetCredentialRequest request = new GetCredentialRequest.Builder()
+                .addCredentialOption(new GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build())
+                .build();
+        CredentialManager.create(this).getCredentialAsync(this, request, new CancellationSignal(), command -> runOnUiThread(command),
+                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                    @Override
+                    public void onResult(GetCredentialResponse response) {
+                        Credential c = response.getCredential();
+                        if (c instanceof CustomCredential
+                                && GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) {
+                            js("onGoogleToken", GoogleIdTokenCredential.createFrom(((CustomCredential) c).getData()).getIdToken());
+                        } else {
+                            js("onGoogleError", "Kirish amalga oshmadi");
+                        }
+                    }
+
+                    @Override
+                    public void onError(GetCredentialException e) {
+                        js("onGoogleError", "Kirish amalga oshmadi: " + e.getMessage());
+                    }
+                });
     }
 
     private String loginCode(Intent intent) {

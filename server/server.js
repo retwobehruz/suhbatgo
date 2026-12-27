@@ -62,8 +62,9 @@ const banOf = (id) => {
 // ---------- Google bilan kirish ----------
 const states = new Map(); // state -> {challenge, exp}
 const codes = new Map();  // bir martalik kod -> {id, challenge, exp}
+const nonces = new Map(); // ilova ichida kirish uchun
 setInterval(() => {
-  for (const m of [states, codes]) for (const [k, v] of m) if (v.exp < Date.now()) m.delete(k);
+  for (const m of [states, codes, nonces]) for (const [k, v] of m) if (v.exp < Date.now()) m.delete(k);
 }, 60000).unref();
 
 const sendJson = (res, code, data) => {
@@ -80,7 +81,7 @@ async function readBody(req) {
   let s = '';
   for await (const chunk of req) {
     s += chunk;
-    if (s.length > 4096) throw new Error('Juda katta');
+    if (s.length > 8192) throw new Error('Juda katta');
   }
   return JSON.parse(s);
 }
@@ -88,7 +89,26 @@ async function readBody(req) {
 async function handle(req, res) {
   const url = new URL(req.url, BASE);
 
-  if (url.pathname === '/config') return sendJson(res, 200, { iceServers });
+  if (url.pathname === '/config') return sendJson(res, 200, { iceServers, clientId: env.GOOGLE_CLIENT_ID });
+
+  if (url.pathname === '/api/nonce') {
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    nonces.set(nonce, { exp: Date.now() + 600000 });
+    return sendJson(res, 200, { nonce });
+  }
+
+  if (url.pathname === '/api/google' && req.method === 'POST') {
+    const { idToken } = await readBody(req);
+    // Google tokenning imzosi va muddatini o'zi tekshiradi
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(String(idToken)));
+    const u = await r.json();
+    const ok = r.ok && u.aud === env.GOOGLE_CLIENT_ID && String(u.email_verified) === 'true' &&
+      /^(https:\/\/)?accounts\.google\.com$/.test(u.iss) && nonces.delete(u.nonce);
+    if (!ok) return sendJson(res, 400, { error: 'Hisob tasdiqlanmadi' });
+    db.users[u.sub] = { email: u.email.toLowerCase(), name: u.name || u.email };
+    save();
+    return sendJson(res, 200, { token: makeToken(u.sub) });
+  }
 
   if (url.pathname === '/auth/google') {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return sendText(res, 500, 'Google kirish sozlanmagan');

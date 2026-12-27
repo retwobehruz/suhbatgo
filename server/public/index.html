@@ -101,11 +101,24 @@ function addLog(who, text) {
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 async function login() {
+  if (window.Native) {
+    $('msg').textContent = '';
+    const { nonce } = await (await fetch('/api/nonce')).json();
+    const { clientId } = await (await fetch('/config')).json();
+    return window.Native.signIn(clientId, nonce);
+  }
   const verifier = hex(crypto.getRandomValues(new Uint8Array(32)));
   store.set('verifier', verifier);
   const c = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   location.href = '/auth/google?c=' + c;
 }
+window.onGoogleToken = async (idToken) => {
+  const r = await fetch('/api/google', { method: 'POST', body: JSON.stringify({ idToken }) });
+  if (!r.ok) { $('msg').textContent = "Kirish amalga oshmadi, qayta urinib ko'ring"; return; }
+  store.set('token', (await r.json()).token);
+  enter();
+};
+window.onGoogleError = (text) => { $('msg').textContent = text; };
 window.onLoginCode = async (code) => {
   const r = await fetch('/api/exchange', {
     method: 'POST',
