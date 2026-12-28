@@ -75,6 +75,11 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
 #sheet h3{margin-bottom:10px}
 #sheet button{display:block;width:100%;margin-top:8px}
 .card video{width:100%;border-radius:12px;margin-top:10px;background:#000}
+.tg{display:flex;align-items:center;gap:12px;background:#1a2438;border:1px solid #229ed9;border-radius:16px;padding:11px 14px;margin-bottom:12px;color:#fff;text-decoration:none;text-align:left}
+.tgi{width:38px;height:38px;flex:none;border-radius:50%;background:#229ed9;display:flex;align-items:center;justify-content:center}
+.tgt{flex:1;font-size:15px}
+.tgt small{display:block;background:none;padding:0;color:#9fb0cc;font-size:12px}
+#tgtop{display:flex;align-items:center;justify-content:center;background:#229ed9;border-radius:10px;padding:0 12px;min-height:32px}
 </style>
 </head>
 <body>
@@ -88,6 +93,7 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
   <div class="rule">⛔ Behayolik, tahdid va pul so'rash taqiqlanadi</div>
   <label class="agree"><input type="checkbox" id="age"> <span>Men 18 yoshdaman yoki kattaman va qoidalarga roziman</span></label>
   <p class="note">18 yoshga to'lmaganlarga mumkin emas. Ism va emailingiz saqlanadi. Shikoyat qilinsa, oxirgi 10 ta xabar adminlarga ko'rinadi. <b>Suhbatdoshingiz haqorat, tahdid yoki firibgarlik uchun shikoyat qilsa, suhbatning oxirgi 40 soniyagacha bo'lgan video va ovozi adminlarga yuboriladi va 7 kun saqlanadi.</b></p>
+  <a class="tg" href="https://t.me/suhbatgoapp" target="_blank" rel="noopener"><span class="tgi"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M21.5 3.5 2.8 10.7c-.9.4-.9 1.2 0 1.5l4.8 1.5 1.8 5.7c.3.8.8.8 1.4.3l2.6-2.5 4.9 3.6c.9.5 1.5.2 1.7-.8l3.1-14.9c.3-1.3-.5-1.9-1.6-1.6zM9 13.4l8.9-5.6c.4-.3.8-.1.5.2l-7.4 6.7-.3 3.1z"/></svg></span><span class="tgt">Yangiliklar kanali<small>@suhbatgoapp</small></span><span>›</span></a>
   <button id="enter" disabled>Google bilan kirish</button>
   <p id="msg"></p>
   <p class="note"><a href="/privacy">Maxfiylik siyosati</a> · <a href="/terms">Foydalanish shartlari</a></p>
@@ -107,7 +113,7 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
     <video id="remote" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline></video>
     <video id="local" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" autoplay playsinline muted></video>
     <div id="empty">👥<br>Suhbatdosh topish uchun <b>Boshlash</b> ni bosing</div>
-    <div id="top"><button type="button" id="admin">Panel</button><button type="button" id="out">Chiqish</button></div>
+    <div id="top"><a id="tgtop" href="https://t.me/suhbatgoapp" target="_blank" rel="noopener" aria-label="Telegram kanalimiz"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M21.5 3.5 2.8 10.7c-.9.4-.9 1.2 0 1.5l4.8 1.5 1.8 5.7c.3.8.8.8 1.4.3l2.6-2.5 4.9 3.6c.9.5 1.5.2 1.7-.8l3.1-14.9c.3-1.3-.5-1.9-1.6-1.6zM9 13.4l8.9-5.6c.4-.3.8-.1.5.2l-7.4 6.7-.3 3.1z"/></svg></a><button type="button" id="admin">Panel</button><button type="button" id="out">Chiqish</button></div>
     <div id="status">Tayyor</div>
   </div>
   <div id="chat">
