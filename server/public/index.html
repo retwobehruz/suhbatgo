@@ -82,6 +82,14 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
 #tgtop{display:flex;align-items:center;justify-content:center;background:#229ed9;border-radius:10px;padding:0 12px;min-height:32px}
 #gate.wait>*:not(.logo):not(h2){display:none}
 #gate.wait::after{content:"Kirilmoqda...";display:block;margin-top:24px;color:#9fb0cc;font-size:18px}
+#online{position:absolute;top:44px;left:8px;background:#0009;padding:4px 10px;border-radius:12px;font-size:13px;z-index:2;display:none}
+#online b{color:#3ddc84}
+#cam{position:absolute;left:12px;bottom:12px;display:flex;gap:10px;z-index:3}
+#cam button{flex:none;width:46px;height:46px;padding:0;border-radius:50%;background:#000a;display:flex;align-items:center;justify-content:center}
+#cam button.off{background:#d9363e}
+#cam .slash{display:none}
+#cam .off .slash{display:inline}
+#local.back{transform:none}
 </style>
 </head>
 <body>
@@ -117,6 +125,8 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
     <div id="empty">👥<br>Suhbatdosh topish uchun <b>Boshlash</b> ni bosing</div>
     <div id="top"><a id="tgtop" href="https://t.me/suhbatgoapp" target="_blank" rel="noopener" aria-label="Telegram kanalimiz"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M21.5 3.5 2.8 10.7c-.9.4-.9 1.2 0 1.5l4.8 1.5 1.8 5.7c.3.8.8.8 1.4.3l2.6-2.5 4.9 3.6c.9.5 1.5.2 1.7-.8l3.1-14.9c.3-1.3-.5-1.9-1.6-1.6zM9 13.4l8.9-5.6c.4-.3.8-.1.5.2l-7.4 6.7-.3 3.1z"/></svg></a><button type="button" id="admin">Panel</button><button type="button" id="out">Chiqish</button></div>
     <div id="status">Tayyor</div>
+    <div id="online"></div>
+    <div id="cam"><button type="button" id="mic" aria-label="Mikrofon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M3 3l18 18"/></svg></button><button type="button" id="video" aria-label="Kamera"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/><path class="slash" d="M3 3l18 18"/></svg></button><button type="button" id="flip" aria-label="Kamerani almashtirish"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4"/></svg></button></div>
   </div>
   <div id="chat">
   <div id="log"></div>
@@ -207,6 +217,56 @@ async function watch(card, id, parts) {
   }
 }
 
+let facing = 'user', flipping = false;
+function toggle(kind, button) {
+  if (!stream) return;
+  const off = button.classList.toggle('off');
+  stream.getTracks().filter((t) => t.kind === kind).forEach((t) => { t.enabled = !off; });
+}
+function resetCam() {
+  facing = 'user';
+  $('local').classList.remove('back');
+  $('mic').classList.remove('off');
+  $('video').classList.remove('off');
+}
+// old kamera yopilgach, orqa/old kamerani ochib, ulanishdagi videoni almashtiradi
+async function flip() {
+  if (!stream || flipping) return;
+  flipping = true;
+  const mine = stream;
+  const old = mine.getVideoTracks()[0];
+  old.stop();
+  const open = async (facingMode) => (await navigator.mediaDevices.getUserMedia({ video: { facingMode } })).getVideoTracks()[0];
+  let next = facing === 'user' ? 'environment' : 'user';
+  let track = null;
+  try { track = await open({ exact: next }); } catch (e) {
+    next = facing;
+    try { track = await open(next); } catch (e2) {}
+    alert('Boshqa kamera ochilmadi');
+  }
+  if (track) {
+    if (stream !== mine) track.stop();
+    else {
+      facing = next;
+      track.enabled = !$('video').classList.contains('off');
+      mine.removeTrack(old);
+      mine.addTrack(track);
+      $('local').srcObject = mine;
+      $('local').classList.toggle('back', facing === 'environment');
+      const sender = pc && pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (sender) await sender.replaceTrack(track).catch(console.error);
+    }
+  }
+  flipping = false;
+}
+function showOnline(n) {
+  const box = $('online');
+  box.textContent = '';
+  el('b', '● ' + n, box);
+  box.appendChild(document.createTextNode(' kishi onlayn'));
+  box.style.display = 'block';
+}
+
 const status = (t) => { $('status').textContent = t; };
 const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 function addLog(who, text) {
@@ -257,6 +317,7 @@ async function enter() {
     config = await (await fetch('/config')).json();
     $('gate').style.display = 'none';
     $('app').style.display = 'flex';
+    resetCam();
     $('local').srcObject = stream;
     retry = true;
     connect();
@@ -311,6 +372,7 @@ async function handle(m) {
     store.set('token', m.token);
     $('admin').style.display = m.role === 'user' ? 'none' : 'block';
     status('Salom, ' + m.name);
+    showOnline(m.online);
   } else if (m.type === 'logout') {
     store.del('token');
     showGate('Qaytadan kiring');
@@ -318,6 +380,7 @@ async function handle(m) {
     showGate(m.until === -1 ? 'Siz butunlay bloklangansiz' : 'Siz bloklangansiz: ' + new Date(m.until).toLocaleString() + ' gacha');
   } else if (m.type === 'replaced') showGate('Hisobingiz boshqa qurilmada ochildi');
   else if (!stream) return;
+  else if (m.type === 'online') showOnline(m.n);
   else if (m.type === 'waiting') { closePeer(); status('Suhbatdosh qidirilmoqda...'); }
   else if (m.type === 'matched') {
     createPeer();
@@ -366,6 +429,7 @@ function connect() {
       closePeer();
       active = false;
       $('next').textContent = 'Boshlash';
+      $('online').style.display = 'none';
       status('Aloqa uzildi, qayta ulanmoqda...');
       setTimeout(() => { if (retry && sock === ws) connect(); }, 3000);
     });
@@ -478,6 +542,9 @@ $('out').onclick = () => {
   showGate();
 };
 $('admin').onclick = () => admin();
+$('mic').onclick = () => toggle('audio', $('mic'));
+$('video').onclick = () => toggle('video', $('video'));
+$('flip').onclick = flip;
 $('next').onclick = () => {
   active = true;
   closePeer();

@@ -354,7 +354,7 @@ wss.on('connection', (ws) => {
       if (online.get(id) !== ws) kick(id, { type: 'replaced' });
       ws.userId = id;
       online.set(id, ws);
-      return send(ws, { type: 'ready', role: roleOf(id), name: db.users[id].name, token: makeToken(id) });
+      return send(ws, { type: 'ready', role: roleOf(id), name: db.users[id].name, token: makeToken(id), online: online.size });
     }
     if (!ws.userId) return;
     if (m.type === 'find') find(ws);
@@ -373,6 +373,14 @@ wss.on('connection', (ws) => {
     if (online.get(ws.userId) === ws) online.delete(ws.userId);
   });
 });
+
+// onlayn odamlar soni o'zgarsa, hammaga yuboriladi
+let lastOnline = 0;
+setInterval(() => {
+  if (online.size === lastOnline) return;
+  lastOnline = online.size;
+  online.forEach((ws) => send(ws, { type: 'online', n: lastOnline }));
+}, 3000).unref();
 
 setInterval(() => {
   wss.clients.forEach((ws) => {
