@@ -80,6 +80,8 @@ small{background:#d9363e;border-radius:8px;font-size:14px;padding:2px 8px;vertic
 .tgt{flex:1;font-size:15px}
 .tgt small{display:block;background:none;padding:0;color:#9fb0cc;font-size:12px}
 #tgtop{display:flex;align-items:center;justify-content:center;background:#229ed9;border-radius:10px;padding:0 12px;min-height:32px}
+#gate.wait>*:not(.logo):not(h2){display:none}
+#gate.wait::after{content:"Kirilmoqda...";display:block;margin-top:24px;color:#9fb0cc;font-size:18px}
 </style>
 </head>
 <body>
@@ -249,6 +251,7 @@ window.onLoginCode = async (code) => {
 async function enter() {
   if (entering || stream) return;
   entering = true;
+  $('gate').classList.add('wait');
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
     config = await (await fetch('/config')).json();
@@ -263,6 +266,7 @@ async function enter() {
     $('msg').textContent = 'Kamera va mikrofonga ruxsat bering, internetni tekshiring';
   }
   entering = false;
+  $('gate').classList.remove('wait');
 }
 
 function showGate(message) {
