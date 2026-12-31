@@ -3,6 +3,15 @@ package uz.suhbatgo.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.os.Build;
+import android.os.Environment;
+import android.widget.Toast;
+
+import java.io.File;
 import android.graphics.Color;
 import android.os.CancellationSignal;
 import android.view.Gravity;
@@ -41,6 +50,15 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextView splash;
 
+    private static final String APK_URL = "https://github.com/retwobehruz/suhbatgo/releases/latest/download/SuhbatGo.apk";
+    private long downloadId = -1;
+    private final BroadcastReceiver downloaded = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -2) == downloadId) install();
+        }
+    };
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -57,6 +75,9 @@ public class MainActivity extends Activity {
         root.addView(splash);
         setContentView(root);
         web.addJavascriptInterface(new Bridge(), "Native");
+        IntentFilter done = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloaded, done, Context.RECEIVER_EXPORTED);
+        else registerReceiver(downloaded, done);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -147,7 +168,42 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(function + "(" + JSONObject.quote(value) + ")", null);
     }
 
+    private void update() {
+        if (downloadId != -1) return;
+        File old = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "SuhbatGo.apk");
+        if (old.exists()) old.delete();
+        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(APK_URL))
+                .setTitle("SuhbatGo yangilanishi")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "SuhbatGo.apk");
+        downloadId = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+        Toast.makeText(this, "Yuklanmoqda...", Toast.LENGTH_LONG).show();
+    }
+
+    private void install() {
+        Uri file = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).getUriForDownloadedFile(downloadId);
+        downloadId = -1;
+        if (file == null) {
+            Toast.makeText(this, "Yuklab bo'lmadi, qayta urinib ko'ring", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startActivity(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(file, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
     private class Bridge {
+        @JavascriptInterface
+        public int version() {
+            return BuildConfig.VERSION_CODE;
+        }
+
+        @JavascriptInterface
+        public void update() {
+            runOnUiThread(() -> MainActivity.this.update());
+        }
+
         @JavascriptInterface
         public void signIn(String clientId, String nonce) {
             runOnUiThread(() -> googleSignIn(clientId, nonce));
@@ -200,6 +256,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        unregisterReceiver(downloaded);
         web.destroy();
         super.onDestroy();
     }
